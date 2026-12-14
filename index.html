@@ -446,6 +446,11 @@
     <input type="text" id="f-q" placeholder="例：學員詢問如何退費">
     <label>標準回覆 / 處理步驟</label>
     <textarea id="f-a" placeholder="輸入標準答覆或SOP步驟..."></textarea>
+    <div style="margin-top:6px;display:flex;align-items:center;gap:8px;">
+      <button type="button" class="hbtn" onclick="pickImage()">🖼 插入圖片</button>
+      <span id="img-hint" style="font-size:11px;color:var(--text3);"></span>
+      <input type="file" id="f-img" accept="image/*" style="display:none" onchange="onImagePicked(this)">
+    </div>
     <div class="modal-btns">
       <button class="hbtn" onclick="closeEdit()">取消</button>
       <button class="hbtn active" onclick="saveEntry()">儲存</button>
@@ -469,7 +474,77 @@
 // ── 設定 ──
 // ★ 請把下面這個網址換成你的 GitHub raw data.json 連結
 const DATA_URL = 'https://raw.githubusercontent.com/tpsta2026/origin-kb/main/data.json';
-const ADMIN_PW = 'sta123';
+// ★ 貼上 Google Apps Script 部署後的「網頁應用程式」網址（結尾是 /exec）
+const API_URL = 'https://script.google.com/macros/s/AKfycbzqd2ZMw41Skjp8Goun5a4W7G8885PnR8XxkclbI-8j_Dlmxw4M_SyQx0LmYMaSQC2PQw/exec';
+let adminPw = '';   // 只存在記憶體，關掉頁面就消失
+
+// 呼叫 Apps Script（用 text/plain 避免瀏覽器跨網域預檢）
+async function api(action, payload = {}) {
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action, password: adminPw, ...payload })
+  });
+  return await res.json();
+}
+
+function setStatus(msg, isErr) {
+  const el = document.getElementById('save-status');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.color = isErr ? '#c0392b' : '';
+}
+
+// 把目前的 cats / items 存回 GitHub data.json
+async function persist() {
+  setStatus('儲存中…');
+  try {
+    const r = await api('saveData', { data: { cats, items } });
+    if (r.ok) setStatus('✓ 已儲存到線上');
+    else setStatus('儲存失敗：' + r.error, true);
+  } catch (e) {
+    setStatus('儲存失敗：無法連線', true);
+  }
+}
+
+// 選圖 → 縮小 → 上傳 → 在答案游標處插入 <img>
+function pickImage() { document.getElementById('f-img').click(); }
+
+function resizeToJpegBase64(file, maxW = 1200) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxW / img.width);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+    };
+    img.onerror = () => reject(new Error('無法讀取圖片'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+async function onImagePicked(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  const hint = document.getElementById('img-hint');
+  hint.textContent = '圖片上傳中…';
+  try {
+    const dataBase64 = await resizeToJpegBase64(file);
+    const r = await api('uploadImage', { filename: file.name, dataBase64 });
+    if (!r.ok) { hint.textContent = '上傳失敗：' + r.error; return; }
+    const ta = document.getElementById('f-a');
+    const tag = `\n<img src="${r.path}">\n`;
+    const pos = ta.selectionStart ?? ta.value.length;
+    ta.value = ta.value.slice(0, pos) + tag + ta.value.slice(pos);
+    hint.textContent = '✓ 已插入圖片（儲存後約 1–2 分鐘圖片才會顯示在前台）';
+  } catch (e) {
+    hint.textContent = '上傳失敗：' + e.message;
+  }
+}
 
 // ── 狀態 ──
 let cats = [];
@@ -517,6 +592,7 @@ function buildLayout() {
       <div class="admin-bar" id="admin-bar">
         <i class="ti ti-settings" style="font-size:15px;"></i>
         <span>後台管理模式</span>
+        <span id="save-status" style="font-size:11px;margin-left:10px;"></span>
         <a onclick="downloadJSON()" style="margin-left:auto;">⬇ 下載 data.json</a>
         <a onclick="logout()" style="margin-left:8px;">登出</a>
       </div>
@@ -627,8 +703,21 @@ function closeLogin() {
   document.getElementById('login-modal').classList.remove('show');
 }
 
-function doLogin() {
-  if (document.getElementById('pw-input').value === ADMIN_PW) {
+async function doLogin() {
+  const pw = document.getElementById('pw-input').value;
+  const errEl = document.getElementById('pw-err');
+  errEl.textContent = '驗證中…';
+  let ok = false;
+  try {
+    adminPw = pw;
+    const r = await api('login');
+    ok = !!r.ok;
+  } catch (e) {
+    errEl.textContent = '無法連線，請稍後再試。';
+    adminPw = '';
+    return;
+  }
+  if (ok) {
     isAdmin = true;
     closeLogin();
     document.getElementById('admin-bar')?.classList.add('show');
@@ -638,12 +727,15 @@ function doLogin() {
     document.getElementById('admin-btn').classList.add('active');
     renderList();
   } else {
-    document.getElementById('pw-err').textContent = '密碼錯誤，請再試一次。';
+    adminPw = '';
+    errEl.textContent = '密碼錯誤，請再試一次。';
   }
 }
 
 function logout() {
   isAdmin = false;
+  adminPw = '';
+  setStatus('');
   document.getElementById('admin-bar')?.classList.remove('show');
   const addBtn = document.getElementById('add-btn');
   if (addBtn) addBtn.style.display = 'none';
@@ -705,6 +797,7 @@ function saveEntry() {
   closeEdit();
   renderCats();
   renderList();
+  persist();
 }
 
 // ── 刪除 ──
@@ -724,6 +817,7 @@ function confirmDel() {
   closeDel();
   renderCats();
   renderList();
+  persist();
 }
 
 // ── 下載 JSON（儲存更新）──

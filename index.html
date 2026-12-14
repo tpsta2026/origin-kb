@@ -445,6 +445,16 @@
     <label>問題 / 情境標題</label>
     <input type="text" id="f-q" placeholder="例：學員詢問如何退費">
     <label>標準回覆 / 處理步驟</label>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;align-items:center;">
+      <button type="button" class="hbtn" onclick="fmt('<b>','</b>')"><b>粗體</b></button>
+      <button type="button" class="hbtn" onclick="fmtStyle('font-size:11px')">小字</button>
+      <button type="button" class="hbtn" onclick="fmtStyle('font-size:16px')">大字</button>
+      <button type="button" class="hbtn" onclick="fmtStyle('color:#c0392b')" style="color:#c0392b">紅</button>
+      <button type="button" class="hbtn" onclick="fmtStyle('color:#1a6fc4')" style="color:#1a6fc4">藍</button>
+      <button type="button" class="hbtn" onclick="fmtStyle('color:#2e8b57')" style="color:#2e8b57">綠</button>
+      <button type="button" class="hbtn" onclick="fmtStyle('color:#999')" style="color:#999">灰</button>
+      <span style="font-size:11px;color:var(--text3);">先選取文字再按</span>
+    </div>
     <textarea id="f-a" placeholder="輸入標準答覆或SOP步驟..."></textarea>
     <div style="margin-top:6px;display:flex;align-items:center;gap:8px;">
       <button type="button" class="hbtn" onclick="pickImage()">🖼 插入圖片</button>
@@ -506,6 +516,17 @@ async function persist() {
     setStatus('儲存失敗：無法連線', true);
   }
 }
+
+// 文字格式：把選取的文字包上標籤
+function fmt(open, close) {
+  const ta = document.getElementById('f-a');
+  const s = ta.selectionStart, e = ta.selectionEnd;
+  if (s === e) { document.getElementById('img-hint').textContent = '請先在答案裡選取要設定的文字'; return; }
+  ta.value = ta.value.slice(0, s) + open + ta.value.slice(s, e) + close + ta.value.slice(e);
+  ta.focus();
+  ta.setSelectionRange(s + open.length, e + open.length);
+}
+function fmtStyle(css) { fmt(`<span style="${css}">`, '</span>'); }
 
 // 選圖 → 縮小 → 上傳 → 在答案游標處插入 <img>
 function pickImage() { document.getElementById('f-img').click(); }

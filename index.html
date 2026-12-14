@@ -254,6 +254,14 @@
 
   .kb-card.open .card-body { display: block; }
 
+  .card-body img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+    margin: 6px 0;
+    display: block;
+  }
+
   .sop-body {
     border-left: 2px solid var(--border2);
     padding-left: 12px;
@@ -554,7 +562,10 @@ function setCat(id) {
 function highlight(text, q) {
   if (!q) return text;
   const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})`, 'gi');
-  return text.replace(re, '<mark>$1</mark>');
+  // 只標示標籤以外的文字，避免弄壞 <img src="..."> 等 HTML 標籤
+  return text.split(/(<[^>]*>)/).map(part =>
+    part.startsWith('<') ? part : part.replace(re, '<mark>$1</mark>')
+  ).join('');
 }
 
 function renderList() {
@@ -565,7 +576,7 @@ function renderList() {
   const q = searchQ.trim();
   const filtered = items.filter(d => {
     const catOk = currentCat === 'all' || d.cat === currentCat;
-    const searchOk = !q || d.q.includes(q) || d.a.includes(q);
+    const searchOk = !q || d.q.includes(q) || d.a.replace(/<[^>]*>/g, '').includes(q);
     return catOk && searchOk;
   });
 

@@ -505,13 +505,20 @@ function setStatus(msg, isErr) {
   el.style.color = isErr ? '#c0392b' : '';
 }
 
-// 把目前的 cats / items 存回 GitHub data.json
-async function persist() {
+// 只送「這一次的變更」，伺服器會合併到最新資料，再回傳最新全部內容
+async function sync(action, payload) {
   setStatus('儲存中…');
   try {
-    const r = await api('saveData', { data: { cats, items } });
-    if (r.ok) setStatus('✓ 已儲存到線上');
-    else setStatus('儲存失敗：' + r.error, true);
+    const r = await api(action, payload);
+    if (r.ok) {
+      cats = r.data.cats || cats;
+      items = r.data.items || items;
+      renderCats();
+      renderList();
+      setStatus('✓ 已儲存到線上（已同步最新內容）');
+    } else {
+      setStatus('儲存失敗：' + r.error, true);
+    }
   } catch (e) {
     setStatus('儲存失敗：無法連線', true);
   }
@@ -809,16 +816,9 @@ function saveEntry() {
   const q = document.getElementById('f-q').value.trim();
   const a = document.getElementById('f-a').value.trim();
   if (!q || !a) return;
-  if (editTarget) {
-    const d = items.find(x => x.id === editTarget);
-    if (d) { d.cat = cat; d.type = type; d.q = q; d.a = a; }
-  } else {
-    items.push({ id: nextId++, cat, type, q, a });
-  }
+  const item = { id: editTarget || null, cat, type, q, a };
   closeEdit();
-  renderCats();
-  renderList();
-  persist();
+  sync('upsertItem', { item });
 }
 
 // ── 刪除 ──
@@ -834,11 +834,9 @@ function closeDel() {
 
 function confirmDel() {
   if (!deleteTarget) return;
-  items = items.filter(d => d.id !== deleteTarget);
+  const id = deleteTarget;
   closeDel();
-  renderCats();
-  renderList();
-  persist();
+  sync('deleteItem', { id });
 }
 
 // ── 下載 JSON（儲存更新）──
